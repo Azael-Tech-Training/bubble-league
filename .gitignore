@@ -1,0 +1,20 @@
+# Binaries & build artifacts
+/bin/
+/tmp/
+*.exe
+*.test
+*.out
+
+# Environment & secrets
+.env
+.env.*
+
+# Asset pipeline working files & node_modules
+tools/assets/work/
+tools/assets/nano-banana-parallax/scripts/node_modules/
+node_modules/
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,10 @@
+encryptionsalt: v1:NJCB8WgQ9Gg=:v1:/PNZFArcwvedrpTD:nCDv4S3XbPTKMe8ED59Ipm5okgWEog==
+config:
+  bubble-league-infra:serverUuid: ty1t7svo5wcrak9zwhqumrmh
+  bubble-league-infra:domain: http://bubble-league.alacranium.com
+  bubble-league-infra:dockerImage: ghcr.io/azael-tech-training/bubble-league
+  bubble-league-infra:imageTag: latest
+  bubble-league-infra:memoryLimit: 128m
+  bubble-league-infra:umamiWebsiteId: 0328ddd4-f820-42ab-a0fb-655fdca86517
+  bubble-league-infra:deployRevision: initial
+  bubble-league-infra:triggerDeploy: "true"

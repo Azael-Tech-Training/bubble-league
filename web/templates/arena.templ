@@ -1,0 +1,937 @@
+package templates
+
+import (
+	"fmt"
+	"strings"
+	"github.com/historietoon-corp/bubble-league/internal/game"
+	"github.com/historietoon-corp/bubble-league/internal/room"
+)
+
+templ ArenaLive(snap room.Snapshot, viewerID string, inviteURL string) {
+	<div
+		id="arena-live"
+		class={ "arena-live", fmt.Sprintf("phase-%s", snap.Phase) }
+		data-sfx={ sfxCueForSnap(snap) }
+		data-sfx-key={ sfxKeyForSnap(snap) }
+	>
+		<!-- Minimal Single-Row Topbar (never wraps!) -->
+		<header class="hud-topbar">
+			<div class="hud-left">
+				<button
+					type="button"
+					class="icon-btn"
+					data-on:click="$_drawerOpen = !$_drawerOpen"
+					data-attr:aria-expanded="$_drawerOpen ? 'true' : 'false'"
+					aria-controls="arena-drawer"
+					aria-label="Toggle match sidebar"
+					title="Room menu & log (⌘B)"
+				>
+					@IconMenu()
+				</button>
+
+				<div class="room-badge">
+					if snap.IsPublic {
+						<span class="badge-tag badge-public">PUBLIC</span>
+					} else {
+						<strong class="room-code">{ snap.RoomCode }</strong>
+					}
+				</div>
+
+				if snap.BoardMode == game.Board8x8 {
+					<span class="mode-pill">8×8</span>
+				}
+				if snap.Round > 0 {
+					<span class="round-pill">{ fmt.Sprintf("R%d", snap.Round) }</span>
+				}
+				if snap.DoubleItemsActive {
+					<span class="double-live-pill">
+						@IconBolt()
+						<span>2× LIVE</span>
+					</span>
+				}
+				if snap.IsSpectator(viewerID) {
+					<span class="spectator-pill">Spectating</span>
+				}
+			</div>
+
+			<!-- Desktop Single-Row Fighter Strip (scrolls horizontally if ever needed; never wraps!) -->
+			<div class="hud-players hud-players-desktop" aria-label="Fighters, lives, and 3x power charge">
+				@PlayerStripItems(snap, viewerID)
+			</div>
+
+			<div class="hud-right">
+				<button
+					type="button"
+					class="icon-btn"
+					data-on:click="$_muted = !$_muted"
+					data-attr:aria-pressed="$_muted ? 'true' : 'false'"
+					aria-label="Toggle sound effects"
+					title="Toggle sound effects"
+				>
+					<span data-show="!$_muted">@IconVolumeOn()</span>
+					<span data-show="$_muted">@IconVolumeOff()</span>
+				</button>
+				<button
+					type="button"
+					class="icon-btn"
+					onclick="window.blToggleTheme && window.blToggleTheme()"
+					aria-label="Toggle light and dark theme"
+					title="Toggle theme"
+				>
+					@IconTheme()
+				</button>
+			</div>
+		</header>
+
+		<!-- Mobile Compact 1-Row Fighter Strip (keeps total mobile chrome < 100px!) -->
+		<div class="hud-players-mobile-bar" aria-label="Fighters and lives">
+			<div class="hud-players hud-players-mobile">
+				@PlayerStripItems(snap, viewerID)
+			</div>
+		</div>
+
+		<!-- Main Stage Column: Banner Slot (never overlaps topbar!) + 125-Cell Board + Sideline -->
+		<div class="arena-main">
+			<div class="banner-slot">
+				@PhaseBanner(snap)
+			</div>
+
+			<!-- Isometric Stage Viewport (5x25 Classic or 8x8 Mobile) -->
+			<section class="iso-viewport" aria-label={ fmt.Sprintf("%d-cell %s Isometric Arena Board", snap.BoardRows*snap.BoardCols, snap.BoardMode.Label()) }>
+				<div class="iso-stage-wrap">
+					if snap.BoardMode == game.BoardClassic {
+						<!-- Narrow/Mobile Section Quick-Jump Strip for 5x25 (hidden on wide desktop!) -->
+						<div class="section-legend" aria-label="Jump to 5x5 color section">
+							for idx, sec := range game.ActiveSections(snap.BoardMode) {
+								<button
+									type="button"
+									class={ "sec-chip", fmt.Sprintf("sec-%s", sec), templ.KV("sec-locked", snap.DisabledCurrent[sec]) }
+									data-on:click={ fmt.Sprintf("document.getElementById('cell-2-%d')?.scrollIntoView({behavior:'smooth', inline:'center', block:'nearest'})", idx*game.ClassicSectionCols+2) }
+								>
+									<span>{ sec.Label() }</span>
+									if snap.DisabledCurrent[sec] {
+										<span class="sec-chip-lock">Locked</span>
+									}
+								</button>
+							}
+						</div>
+					} else {
+						<!-- Compact 4-Quadrant Color Legend for 8x8 Mobile (zero scrolling!) -->
+						<div class="quad-legend" aria-label="4x4 colored quadrants">
+							for _, sec := range game.ActiveSections(snap.BoardMode) {
+								<span class={ "quad-chip", fmt.Sprintf("sec-%s", sec), templ.KV("sec-locked", snap.DisabledCurrent[sec]) }>
+									<span>{ sec.Label() }</span>
+									if snap.DisabledCurrent[sec] {
+										<em class="sec-chip-lock">LOCKED</em>
+									}
+								</span>
+							}
+						</div>
+					}
+
+					<div class={ "iso-scroll-track", templ.KV("track-8x8", snap.BoardMode == game.Board8x8) }>
+						<div
+							class={ "iso-plane", fmt.Sprintf("mode-%s", snap.BoardMode) }
+							style={ fmt.Sprintf("--board-rows:%d; --board-cols:%d;", snap.BoardRows, snap.BoardCols) }
+						>
+							if snap.BoardMode == game.BoardClassic {
+								<div class="iso-section-headers" aria-hidden="true">
+									for _, sec := range game.ActiveSections(snap.BoardMode) {
+										<div class={ "sec-header-bar", fmt.Sprintf("sec-%s", sec), templ.KV("sec-locked", snap.DisabledCurrent[sec]) }>
+											<span>{ sec.Label() }</span>
+											if snap.DisabledCurrent[sec] {
+												<em>DISABLED</em>
+											}
+										</div>
+									}
+								</div>
+							}
+
+							<div class="iso-board">
+								for r := range snap.BoardRows {
+									for c := range snap.BoardCols {
+										@BoardTile(snap, viewerID, r, c)
+									}
+								}
+							</div>
+
+							<div class="iso-entities">
+								for _, p := range snap.Players {
+									if !p.Eliminated && p.OnBoard {
+										@CharacterSprite(p, viewerID, true)
+									}
+								}
+							</div>
+						</div>
+					</div>
+
+					<!-- Outside-Board Staging Sideline -->
+					<div class="sideline-zone" aria-label="Characters outside the board">
+						for _, p := range snap.Players {
+							if !p.Eliminated && !p.OnBoard {
+								<div class="sideline-slot">
+									@CharacterSprite(p, viewerID, false)
+								</div>
+							}
+						}
+					</div>
+				</div>
+			</section>
+
+			<!-- Latest Single-Line Combat Ticker (tucked cleanly at bottom, never blocks tiles!) -->
+			if len(snap.Feed) > 0 && snap.Phase != game.PhaseLobby {
+				<div class="combat-ticker" aria-live="polite">
+					<p class="ticker-line">{ snap.Feed[len(snap.Feed)-1] }</p>
+				</div>
+			}
+		</div>
+
+		<!-- Hideable Sidebar / Drawer (⌘B desktop, slide-over backdrop on mobile) -->
+		<div
+			class="drawer-backdrop"
+			data-show="$_drawerOpen"
+			data-preserve-attr="style"
+			data-on:click="$_drawerOpen = false"
+			aria-hidden="true"
+		></div>
+		<aside
+			id="arena-drawer"
+			class="arena-drawer"
+			data-class:is-open="$_drawerOpen"
+			data-preserve-attr="class"
+			aria-label="Room controls, invite link, and combat log"
+		>
+			<div class="drawer-header">
+				<div class="drawer-title">
+					<strong>Bubble League</strong>
+					if snap.IsPublic {
+						<span class="drawer-sub">Public Arena · { snap.BoardMode.Label() }</span>
+					} else {
+						<span class="drawer-sub">Room { snap.RoomCode } · { snap.BoardMode.Label() }</span>
+					}
+				</div>
+				<button
+					type="button"
+					class="icon-btn"
+					data-on:click="$_drawerOpen = false"
+					aria-label="Close sidebar"
+				>
+					@IconClose()
+				</button>
+			</div>
+
+			<div class="drawer-body">
+				if !snap.IsPublic {
+					<section class="drawer-section">
+						<h3>Invite Link</h3>
+						<div class="drawer-invite">
+							<code>{ inviteURL }</code>
+							<button
+								type="button"
+								class="btn btn-secondary btn-sm"
+								data-on:click={ fmt.Sprintf("navigator.clipboard?.writeText(%q); $_copied = true; setTimeout(() => $_copied = false, 1800)", inviteURL) }
+							>
+								<span data-show="!$_copied">Copy</span>
+								<span data-show="$_copied">Copied!</span>
+							</button>
+						</div>
+					</section>
+				}
+
+				<section class="drawer-section">
+					<h3>Combat Log</h3>
+					if len(snap.Feed) == 0 {
+						<p class="drawer-empty">Match events will appear here once rounds begin.</p>
+					} else {
+						<ul class="drawer-feed">
+							for _, line := range snap.Feed {
+								<li>{ line }</li>
+							}
+						</ul>
+					}
+				</section>
+
+				<section class="drawer-section">
+					<h3>Item Guide</h3>
+					<ul class="drawer-guide">
+						<li><strong>Disable Section:</strong> Fires FIRST to cancel bombs &amp; 3× powerups same turn.</li>
+						<li><strong>3× Supercharge:</strong> Hit opponents 3 times to unlock 3× power next turn.</li>
+						<li><strong>2× Cells:</strong> Spawn Round 3+ for double blast area or +2 lives.</li>
+						<li><strong>Cross Bomb:</strong> Combines full Row + Column blast.</li>
+					</ul>
+				</section>
+			</div>
+
+			<div class="drawer-footer">
+				<a class="btn btn-ink drawer-home-btn" href="/">Leave to Home</a>
+			</div>
+		</aside>
+
+		<!-- Lobby Overlay -->
+		if snap.Phase == game.PhaseLobby {
+			@LobbyPanel(snap, viewerID, inviteURL)
+		}
+
+		<!-- Victory Overlay -->
+		if snap.Phase == game.PhaseGameOver {
+			@GameOverPanel(snap, viewerID)
+		}
+	</div>
+}
+
+templ PlayerStripItems(snap room.Snapshot, viewerID string) {
+	for _, p := range snap.Players {
+		{{ cm := game.ColorVariantMeta(p.ColorVariant, p.Character) }}
+		<div
+			class={
+				"player-pill",
+				templ.KV("is-me", p.ID == viewerID),
+				templ.KV("is-ko", p.Eliminated),
+				templ.KV("is-hit", p.JustHit),
+				templ.KV("is-healed", p.JustHealed),
+				templ.KV("is-acting", p.JustActed),
+				templ.KV("is-power-ready", p.PowerReady && !p.Eliminated),
+			}
+			style={ fmt.Sprintf("--char-accent:%s; --hue:%ddeg; --sat:%s;", cm.Swatch, cm.HueShift, cm.Sat) }
+		>
+			<img
+				class="pill-avatar tinted-sprite"
+				src={ fmt.Sprintf("/static/assets/chars/%s/idle.webp", p.Character) }
+				alt={ p.Name }
+				width="30"
+				height="30"
+			/>
+			<div class="pill-info">
+				<span class="pill-name-row">
+					<span class="pill-name-text">{ p.Name }</span>
+					if p.ID == viewerID {
+						<em class="pill-role">YOU</em>
+					} else if p.IsBot {
+						<em class="pill-role">CPU</em>
+					}
+				</span>
+				<div class="pill-meters">
+					<span class="pill-hearts" aria-label={ fmt.Sprintf("%d lives", p.Lives) }>
+						for i := range max(game.StartingLives, p.Lives) {
+							if i < p.Lives {
+								<span class="heart heart-full" aria-hidden="true">@IconHeart()</span>
+							} else {
+								<span class="heart heart-empty" aria-hidden="true">@IconHeart()</span>
+							}
+						}
+					</span>
+					<span class="pill-charge" aria-label={ fmt.Sprintf("Power charge %d of 3", p.PowerCharge) }>
+						if p.PowerReady && !p.Eliminated {
+							<strong class="power-ready-badge">3×!</strong>
+						} else {
+							for i := range game.PowerChargeTarget {
+								<span class={ "pip", templ.KV("pip-on", i < p.PowerCharge), templ.KV("pip-off", i >= p.PowerCharge) } aria-hidden="true"></span>
+							}
+						}
+					</span>
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ PhaseBanner(snap room.Snapshot) {
+	{{
+		active := snap.Phase == game.PhaseInitialPick || snap.Phase == game.PhaseReselect || snap.Phase == game.PhaseActivation
+		isSelect := snap.Phase == game.PhaseInitialPick || snap.Phase == game.PhaseReselect
+		isEffect := snap.Phase == game.PhaseActivation
+		isCenter := snap.BannerMode == game.BannerCenter
+		chargedNames := powerReadyNames(snap)
+	}}
+	if active {
+		<div
+			id="phase-banner"
+			class={
+				"phase-banner",
+				templ.KV("banner-center", isCenter),
+				templ.KV("banner-top", !isCenter),
+				templ.KV("banner-select", isSelect),
+				templ.KV("banner-effect", isEffect),
+				templ.KV("banner-super", isEffect && snap.CurrentBeat != nil && snap.CurrentBeat.UsedPowerup),
+			}
+			role="status"
+			aria-live="polite"
+		>
+			<div class="banner-inner">
+				<div class="banner-visual">
+					if isEffect && snap.CurrentBeat != nil {
+						if snap.CurrentBeat.Cancelled {
+							<img class="banner-icon" src="/static/assets/items/disable-lock.webp" alt="" width="52" height="52"/>
+						} else {
+							<img class="banner-icon" src={ snap.CurrentBeat.ResolvedType.IconAsset() } alt="" width="52" height="52"/>
+						}
+					} else if isEffect {
+						<img class="banner-icon" src="/static/assets/vfx/explosion.webp" alt="" width="52" height="52"/>
+					} else {
+						<img class="banner-icon" src="/static/assets/items/wildcard.webp" alt="" width="52" height="52"/>
+					}
+				</div>
+
+				<div class="banner-text">
+					<div class="banner-state-row">
+						if isSelect {
+							<span class="banner-state-badge">SELECT A CELL</span>
+						} else {
+							<span class="banner-state-badge">EFFECT OF CELL</span>
+						}
+						<span class="banner-round-tag">{ fmt.Sprintf("ROUND %d", snap.Round) }</span>
+						if isSelect && snap.DoubleItemsJustOn {
+							<span class="banner-alert-pill alert-double">2× ITEMS UNLOCKED</span>
+						}
+						if isSelect && len(chargedNames) > 0 {
+							<span class="banner-alert-pill alert-power">{ fmt.Sprintf("3× READY: %s", strings.Join(chargedNames, ", ")) }</span>
+						}
+						if isEffect && snap.CurrentBeat != nil && snap.CurrentBeat.UsedPowerup && !snap.CurrentBeat.Cancelled {
+							<span class="banner-alert-pill alert-power">3× SUPERCHARGE</span>
+						}
+					</div>
+
+					if isSelect {
+						if snap.Phase == game.PhaseInitialPick {
+							<strong>{ fmt.Sprintf("Round 1: All %d cells are hidden (?) — pick your drop!", snap.BoardRows*snap.BoardCols) }</strong>
+						} else if snap.DoubleItemsJustOn {
+							<strong>2× Boosted cells are live — double area and double hearts!</strong>
+						} else {
+							<strong>Items visible — grab bombs, 2× cells, or Disable locks!</strong>
+						}
+					} else if snap.CurrentBeat != nil {
+						<strong>{ snap.CurrentBeat.Summary }</strong>
+					} else if isCenter {
+						<strong>Disable sections fire first, then bombs and powerups!</strong>
+					} else if snap.SubPhase == game.SubReveal {
+						<strong>Brace for impact — activating cells now!</strong>
+					} else {
+						<strong>Round resolved — get ready to move!</strong>
+					}
+				</div>
+
+				<div class="banner-timer">
+					if isCenter {
+						<span class="timer-label">STARTING</span>
+						<span class="timer-digits">{ formatSeconds(snap.BannerRemaining) }</span>
+						<div class="timer-track">
+							<div class="timer-fill" style={ fmt.Sprintf("inline-size:%d%%", progressPercent(snap.BannerRemaining, 3000)) }></div>
+						</div>
+					} else {
+						if isSelect {
+							<span class="timer-label">TIME LEFT</span>
+						} else {
+							<span class="timer-label">ACTIVATING</span>
+						}
+						<span class="timer-digits">{ formatSeconds(snap.PhaseRemaining) }</span>
+						<div class="timer-track">
+							<div class="timer-fill" style={ fmt.Sprintf("inline-size:%d%%", progressPercent(snap.PhaseRemaining, snap.PhaseDuration)) }></div>
+						</div>
+					}
+				</div>
+			</div>
+		</div>
+	}
+}
+
+templ BoardTile(snap room.Snapshot, viewerID string, r int, c int) {
+	{{
+		cell := snap.Board[r][c]
+		occ := snap.OccupantAt(r, c)
+		me := snap.PlayerByID(viewerID)
+		canPick := (snap.Phase == game.PhaseInitialPick || snap.Phase == game.PhaseReselect) &&
+			me != nil && !me.Eliminated && !cell.Disabled && (occ == nil || occ.ID == viewerID)
+		isMine := occ != nil && occ.ID == viewerID
+		isAffected := snap.IsAffectedCell(r, c)
+		isBombHit := isAffected && snap.CurrentBeat != nil && !snap.CurrentBeat.Cancelled && snap.CurrentBeat.ResolvedType.IsBomb()
+		isHealHit := isAffected && snap.CurrentBeat != nil && !snap.CurrentBeat.Cancelled && snap.CurrentBeat.ResolvedType == game.CellHealth
+		isDisableHit := isAffected && snap.CurrentBeat != nil && snap.CurrentBeat.ResolvedType == game.CellDisableSection
+		showItem := cell.Revealed
+		displayType := cell.Type
+		displayDisable := cell.DisableColor
+		if snap.Phase == game.PhaseActivation && snap.CurrentBeat != nil && snap.CurrentBeat.Origin.Row == r && snap.CurrentBeat.Origin.Col == c {
+			displayType = snap.CurrentBeat.ResolvedType
+			displayDisable = snap.CurrentBeat.DisableColor
+		}
+		isSectionStart := snap.BoardMode == game.BoardClassic && c > 0 && c%game.ClassicSectionCols == 0
+		isQuadColStart := snap.BoardMode == game.Board8x8 && c == game.CompactQuadSize
+		isQuadRowStart := snap.BoardMode == game.Board8x8 && r == game.CompactQuadSize
+		isDouble := showItem && cell.Multiplier >= 2 && !cell.Disabled
+	}}
+	<button
+		id={ fmt.Sprintf("cell-%d-%d", r, c) }
+		type="button"
+		class={
+			"iso-cell",
+			fmt.Sprintf("sec-%s", cell.Section),
+			templ.KV("cell-sec-start", isSectionStart),
+			templ.KV("cell-quad-col-start", isQuadColStart),
+			templ.KV("cell-quad-row-start", isQuadRowStart),
+			templ.KV("cell-pickable", canPick),
+			templ.KV("cell-disabled", cell.Disabled),
+			templ.KV("cell-occupied", occ != nil),
+			templ.KV("cell-mine", isMine),
+			templ.KV("cell-revealed", showItem),
+			templ.KV("cell-double", isDouble),
+			templ.KV("cell-blast", isBombHit),
+			templ.KV("cell-heal", isHealHit),
+			templ.KV("cell-lock-beam", isDisableHit),
+		}
+		data-section={ string(cell.Section) }
+		disabled?={ !canPick }
+		if canPick {
+			data-on:click={ fmt.Sprintf("@post('/room/%s/pick?r=%d&c=%d')", snap.RoomCode, r, c) }
+		}
+		title={ tileTooltip(snap.BoardMode, cell, showItem) }
+		aria-label={ tileAriaLabel(snap.BoardMode, r, c, cell, occ, showItem) }
+	>
+		<span class="cell-surface">
+			if cell.Disabled {
+				<img class="cell-icon cell-lock-icon" src="/static/assets/items/disable-lock.webp" alt="Disabled"/>
+			} else if showItem {
+				<img class="cell-icon" src={ displayType.IconAsset() } alt={ displayType.Label(displayDisable) }/>
+				if isDouble {
+					<span class="double-badge">2×</span>
+				}
+				if displayType == game.CellDisableSection && displayDisable != game.SectionNone {
+					<span class={ "disable-color-dot", fmt.Sprintf("sec-%s", displayDisable) }>{ shortSectionLabel(displayDisable) }</span>
+				}
+			} else {
+				<span class="cell-mystery">?</span>
+			}
+
+			if isBombHit {
+				<img class="cell-vfx-explosion" src="/static/assets/vfx/explosion.webp" alt=""/>
+			}
+		</span>
+	</button>
+}
+
+templ CharacterSprite(p game.Player, viewerID string, onBoard bool) {
+	<div
+		id={ fmt.Sprintf("char-%s", p.ID) }
+		class={
+			"char-actor",
+			templ.KV("char-on-board", onBoard),
+			templ.KV("char-sideline", !onBoard),
+			templ.KV("char-me", p.ID == viewerID),
+			templ.KV("char-power-ready", p.PowerReady),
+			templ.KV("char-hit", p.JustHit),
+			templ.KV("char-healed", p.JustHealed),
+			templ.KV("char-acting", p.JustActed),
+			templ.KV("char-cancelled", p.JustCancelled),
+		}
+		style={ characterStyle(p, onBoard) }
+	>
+		<div class="char-upright">
+			if p.PowerReady {
+				<span class="char-power-crown">3× POWER</span>
+			}
+			<div class="char-tag">
+				<span class="char-color-dot" aria-hidden="true"></span>
+				<span class="char-name">{ p.Name }</span>
+				<span class="char-mini-hearts" aria-label={ fmt.Sprintf("%d lives", p.Lives) }>
+					for i := range p.Lives {
+						<span class="mini-heart" data-i={ fmt.Sprintf("%d", i) } aria-hidden="true">@IconHeart()</span>
+					}
+				</span>
+			</div>
+			<img
+				class="char-img tinted-sprite"
+				src={ fmt.Sprintf("/static/assets/chars/%s/idle.webp", p.Character) }
+				alt={ p.Name }
+				width="96"
+				height="96"
+			/>
+			<span class="char-shadow" aria-hidden="true"></span>
+			if p.JustHit {
+				<span class="char-popup popup-hit">-1</span>
+			} else if p.JustHealed {
+				<span class="char-popup popup-heal">+LIFE</span>
+			} else if p.JustCancelled {
+				<span class="char-popup popup-cancel">BLOCKED</span>
+			}
+		</div>
+	</div>
+}
+
+templ LobbyPanel(snap room.Snapshot, viewerID string, inviteURL string) {
+	{{
+		me := snap.PlayerByID(viewerID)
+		isHost := snap.HostID == viewerID || snap.HostID == ""
+	}}
+	<aside class="overlay-card lobby-card">
+		<div class="overlay-header">
+			if snap.IsPublic {
+				<h2>Public Arena</h2>
+				if snap.LobbyCountdown > 0 {
+					<span class="countdown-pill">{ fmt.Sprintf("Starts in %.1fs", float64(snap.LobbyCountdown)/1000.0) }</span>
+				} else {
+					<span class="countdown-pill">Waiting…</span>
+				}
+			} else {
+				<h2>Room Lobby · { snap.RoomCode }</h2>
+				<span class="countdown-pill">{ fmt.Sprintf("%d / %d Ready", len(snap.Players), game.MaxPlayers) }</span>
+			}
+		</div>
+
+		<div class="profile-row">
+			<label for="lobby-name-input">Your Name</label>
+			<div class="name-save-row">
+				<input
+					id="lobby-name-input"
+					type="text"
+					maxlength="16"
+					data-bind:profile-name
+					placeholder="Your nickname"
+				/>
+				<button
+					type="button"
+					class="btn btn-ink btn-sm"
+					data-on:click={ fmt.Sprintf("@post('/room/%s/character')", snap.RoomCode) }
+				>Save</button>
+			</div>
+		</div>
+
+		<div class="char-picker">
+			<span class="picker-label">Character (duplicates auto-get unique colors)</span>
+			<div class="char-grid">
+				for _, ch := range game.Roster {
+					{{
+						isSelected := me != nil && me.Character == ch.ID
+						hueStyle := fmt.Sprintf("--char-accent:%s;", ch.Accent)
+						if isSelected {
+							cm := game.ColorVariantMeta(me.ColorVariant, ch.ID)
+							hueStyle = fmt.Sprintf("--char-accent:%s; --hue:%ddeg; --sat:%s;", cm.Swatch, cm.HueShift, cm.Sat)
+						}
+					}}
+					<button
+						type="button"
+						class={ "char-choice", templ.KV("is-selected", isSelected) }
+						style={ hueStyle }
+						data-on:click={ fmt.Sprintf("@post('/room/%s/character?char=%s')", snap.RoomCode, ch.ID) }
+					>
+						<img
+							class={ templ.KV("tinted-sprite", isSelected) }
+							src={ fmt.Sprintf("/static/assets/chars/%s/idle.webp", ch.ID) }
+							alt={ ch.Name }
+							width="64"
+							height="64"
+						/>
+						<strong>{ ch.Name }</strong>
+					</button>
+				}
+			</div>
+
+			<div class="color-picker-row" aria-label="Choose fighter color variant">
+				<span class="picker-label">Color:</span>
+				<div class="color-swatches">
+					for _, cv := range game.ColorPalette {
+						<button
+							type="button"
+							class={ "color-swatch", templ.KV("is-selected", me != nil && me.ColorVariant == cv.ID) }
+							style={ fmt.Sprintf("--swatch:%s;", cv.Swatch) }
+							title={ cv.Name }
+							aria-label={ cv.Name }
+							data-on:click={ fmt.Sprintf("@post('/room/%s/character?color=%s')", snap.RoomCode, cv.ID) }
+						>
+							<span>{ cv.Name }</span>
+						</button>
+					}
+				</div>
+			</div>
+		</div>
+
+		if !snap.IsPublic {
+			<div class="invite-box">
+				<span>Invite:</span>
+				<code>{ inviteURL }</code>
+				<button
+					type="button"
+					class="btn btn-secondary btn-sm"
+					data-on:click={ fmt.Sprintf("navigator.clipboard?.writeText(%q); $_copied = true; setTimeout(() => $_copied = false, 1800)", inviteURL) }
+				>
+					<span data-show="!$_copied">Copy Link</span>
+					<span data-show="$_copied">Copied!</span>
+				</button>
+			</div>
+
+			if isHost {
+				<div class="host-board-row" role="group" aria-label="Choose board size before starting">
+					<span class="picker-label">Board Size:</span>
+					<div class="bot-buttons">
+						<button
+							type="button"
+							class={ "btn-chip", templ.KV("is-active", snap.BoardMode == game.Board8x8) }
+							aria-pressed={ fmt.Sprintf("%t", snap.BoardMode == game.Board8x8) }
+							data-on:click={ fmt.Sprintf("@post('/room/%s/board?mode=8x8')", snap.RoomCode) }
+						>8×8 Mobile</button>
+						<button
+							type="button"
+							class={ "btn-chip", templ.KV("is-active", snap.BoardMode == game.BoardClassic) }
+							aria-pressed={ fmt.Sprintf("%t", snap.BoardMode == game.BoardClassic) }
+							data-on:click={ fmt.Sprintf("@post('/room/%s/board?mode=classic')", snap.RoomCode) }
+						>5×25 Stadium</button>
+					</div>
+				</div>
+
+				<div class="host-controls">
+					<div class="bot-group">
+						<span>Fighters:</span>
+						<div class="bot-buttons">
+							for n := 2; n <= game.MaxPlayers; n++ {
+								<button
+									type="button"
+									class={ "btn-chip", templ.KV("is-active", len(snap.Players) == n) }
+									data-on:click={ fmt.Sprintf("@post('/room/%s/bots?total=%d')", snap.RoomCode, n) }
+								>{ fmt.Sprintf("%d", n) }</button>
+							}
+						</div>
+					</div>
+
+					<button
+						type="button"
+						class="btn btn-primary btn-lg"
+						data-on:click={ fmt.Sprintf("@post('/room/%s/start')", snap.RoomCode) }
+					>Start Match</button>
+				</div>
+			} else {
+				<p class="waiting-note">{ fmt.Sprintf("Board: %s (%d cells) · Waiting for the room host to start…", snap.BoardMode.Label(), snap.BoardRows*snap.BoardCols) }</p>
+			}
+		} else {
+			<p class="waiting-note">Public Arena fills empty seats with NPCs and starts automatically.</p>
+		}
+	</aside>
+}
+
+templ GameOverPanel(snap room.Snapshot, viewerID string) {
+	<aside class="overlay-card gameover-card">
+		<h2>Match Complete</h2>
+		if len(snap.WinnerIDs) == 1 {
+			if w := snap.PlayerByID(snap.WinnerIDs[0]); w != nil {
+				{{ cm := game.ColorVariantMeta(w.ColorVariant, w.Character) }}
+				<div class="winner-showcase" style={ fmt.Sprintf("--hue:%ddeg; --sat:%s;", cm.HueShift, cm.Sat) }>
+					<img class="tinted-sprite" src={ fmt.Sprintf("/static/assets/chars/%s/idle.webp", w.Character) } alt={ w.Name } width="120" height="120"/>
+					<h3>{ w.Name } Wins!</h3>
+					<p>{ fmt.Sprintf("Survived %d rounds · %d hits dealt", w.RoundsSurvived, w.HitsDealt) }</p>
+				</div>
+			}
+		} else {
+			<div class="winner-showcase">
+				<h3>Double KO — Draw</h3>
+				<p>Every fighter went down in the final blast.</p>
+			</div>
+		}
+
+		<div class="scoreboard">
+			for _, p := range snap.Players {
+				<div class={ "score-row", templ.KV("is-me", p.ID == viewerID) }>
+					<span>{ p.Name }</span>
+					<span class="score-stat">{ fmt.Sprintf("%d lives · %d hits", p.Lives, p.HitsDealt) }</span>
+				</div>
+			}
+		</div>
+
+		<div class="action-row">
+			if !snap.IsPublic {
+				<button
+					type="button"
+					class="btn btn-primary btn-lg"
+					data-on:click={ fmt.Sprintf("@post('/room/%s/rematch')", snap.RoomCode) }
+				>Play Again</button>
+			} else {
+				<span class="countdown-pill">Next Public Match starting automatically…</span>
+			}
+			<a class="btn btn-secondary" href="/">Back to Home</a>
+		</div>
+	</aside>
+}
+
+/* Crisp Consistent Stroke SVG Icons */
+templ IconMenu() {
+	<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<line x1="4" y1="6" x2="20" y2="6"></line>
+		<line x1="4" y1="12" x2="20" y2="12"></line>
+		<line x1="4" y1="18" x2="20" y2="18"></line>
+	</svg>
+}
+
+templ IconClose() {
+	<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<line x1="18" y1="6" x2="6" y2="18"></line>
+		<line x1="6" y1="6" x2="18" y2="18"></line>
+	</svg>
+}
+
+templ IconVolumeOn() {
+	<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+		<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+		<path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+	</svg>
+}
+
+templ IconVolumeOff() {
+	<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+		<line x1="22" y1="9" x2="16" y2="15"></line>
+		<line x1="16" y1="9" x2="22" y2="15"></line>
+	</svg>
+}
+
+templ IconTheme() {
+	<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<circle cx="12" cy="12" r="4"></circle>
+		<path d="M12 2v2"></path>
+		<path d="M12 20v2"></path>
+		<path d="m4.93 4.93 1.41 1.41"></path>
+		<path d="m17.66 17.66 1.41 1.41"></path>
+		<path d="M2 12h2"></path>
+		<path d="M20 12h2"></path>
+		<path d="m6.34 17.66-1.41 1.41"></path>
+		<path d="m19.07 4.93-1.41 1.41"></path>
+	</svg>
+}
+
+templ IconBolt() {
+	<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+	</svg>
+}
+
+templ IconHeart() {
+	<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+		<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
+	</svg>
+}
+
+func characterStyle(p game.Player, onBoard bool) string {
+	cm := game.ColorVariantMeta(p.ColorVariant, p.Character)
+	if onBoard {
+		z := (p.Row+1)*20 + p.Col
+		return fmt.Sprintf("--row:%d; --col:%d; --z:%d; --char-accent:%s; --hue:%ddeg; --sat:%s;", p.Row, p.Col, z, cm.Swatch, cm.HueShift, cm.Sat)
+	}
+	return fmt.Sprintf("--slot:%d; --char-accent:%s; --hue:%ddeg; --sat:%s;", p.SidelineSlot, cm.Swatch, cm.HueShift, cm.Sat)
+}
+
+func powerReadyNames(snap room.Snapshot) []string {
+	var names []string
+	for _, p := range snap.Players {
+		if !p.Eliminated && p.PowerReady {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}
+
+func formatSeconds(ms int) string {
+	if ms <= 0 {
+		return "0.0s"
+	}
+	return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+}
+
+func progressPercent(rem, dur int) int {
+	if dur <= 0 || rem <= 0 {
+		return 0
+	}
+	pct := (rem * 100) / dur
+	if pct > 100 {
+		return 100
+	}
+	return pct
+}
+
+func shortSectionLabel(c game.SectionColor) string {
+	switch c {
+	case game.SectionRed:
+		return "RED"
+	case game.SectionBlue:
+		return "BLU"
+	case game.SectionYellow:
+		return "YLW"
+	case game.SectionGreen:
+		return "GRN"
+	case game.SectionPurple:
+		return "PRP"
+	default:
+		return ""
+	}
+}
+
+func tileTooltip(mode game.BoardMode, cell game.Cell, revealed bool) string {
+	unit := "5×5 Section"
+	if mode == game.Board8x8 {
+		unit = "4×4 Quadrant"
+	}
+	if cell.Disabled {
+		return fmt.Sprintf("%s %s (Disabled this turn)", cell.Section.Label(), unit)
+	}
+	if !revealed {
+		return fmt.Sprintf("%s %s — Mystery (?)", cell.Section.Label(), unit)
+	}
+	multPrefix := ""
+	if cell.Multiplier >= 2 {
+		multPrefix = "2× Boosted "
+	}
+	return fmt.Sprintf("%s %s — %s%s", cell.Section.Label(), unit, multPrefix, cell.Type.Label(cell.DisableColor))
+}
+
+func tileAriaLabel(mode game.BoardMode, r, c int, cell game.Cell, occ *game.Player, revealed bool) string {
+	unit := "5 by 5 section"
+	if mode == game.Board8x8 {
+		unit = "4 by 4 quadrant"
+	}
+	base := fmt.Sprintf("Row %d Column %d, %s %s", r+1, c+1, cell.Section.Label(), unit)
+	if cell.Disabled {
+		return base + ", disabled this turn"
+	}
+	if revealed {
+		if cell.Multiplier >= 2 {
+			base += ", 2x boosted"
+		}
+		base += ", " + cell.Type.Label(cell.DisableColor)
+	} else {
+		base += ", mystery tile"
+	}
+	if occ != nil {
+		base += ", occupied by " + occ.Name
+	}
+	return base
+}
+
+func sfxCueForSnap(snap room.Snapshot) string {
+	switch snap.Phase {
+	case game.PhaseReselect, game.PhaseInitialPick:
+		if snap.BannerMode == game.BannerCenter {
+			return "reselect"
+		}
+	case game.PhaseGameOver:
+		return "victory"
+	case game.PhaseActivation:
+		if snap.BannerMode == game.BannerCenter {
+			return "reveal"
+		}
+		if snap.CurrentBeat != nil {
+			if snap.CurrentBeat.Cancelled {
+				return "lock"
+			}
+			switch snap.CurrentBeat.ResolvedType {
+			case game.CellHealth:
+				return "heal"
+			case game.CellDisableSection:
+				return "lock"
+			default:
+				return "bomb"
+			}
+		}
+	}
+	return ""
+}
+
+func sfxKeyForSnap(snap room.Snapshot) string {
+	if snap.CurrentBeat != nil {
+		return fmt.Sprintf("%d-%s-%s-%d-%d", snap.Round, snap.Phase, snap.CurrentBeat.ActorID, snap.CurrentBeat.Origin.Row, snap.CurrentBeat.Origin.Col)
+	}
+	return fmt.Sprintf("%d-%s-%s-%s", snap.Round, snap.Phase, snap.BannerMode, snap.SubPhase)
+}

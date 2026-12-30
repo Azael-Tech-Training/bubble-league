@@ -1,0 +1,41 @@
+package templates
+
+import (
+	"fmt"
+	"github.com/historietoon-corp/bubble-league/internal/room"
+)
+
+templ RoomPage(snap room.Snapshot, viewerID string, viewerName string, inviteURL string, version string) {
+	@Layout(fmt.Sprintf("Bubble League — Room %s", snap.RoomCode), version) {
+		<div
+			id="arena-root"
+			class="arena-shell"
+			data-signals={ fmt.Sprintf("{profileName: %q, _copied: false, _muted: false, _drawerOpen: false}", resolveViewerName(snap, viewerID, viewerName)) }
+			data-init={ fmt.Sprintf("@get('/room/%s/stream', {openWhenHidden: true})", snap.RoomCode) }
+		>
+			<div class="parallax-stage" data-ignore-morph aria-hidden="true">
+				<img class="parallax-layer layer-scene" src="/static/assets/stages/sky-stadium/z-scene.webp" alt=""/>
+				<img class="parallax-layer layer-mid" src="/static/assets/stages/sky-stadium/z-mid.webp" alt=""/>
+				<img class="parallax-layer layer-near" src="/static/assets/stages/sky-stadium/z-near.webp" alt=""/>
+				<div class="parallax-scrim"></div>
+			</div>
+
+			@ArenaLive(snap, viewerID, inviteURL)
+		</div>
+	}
+}
+
+func resolveViewerName(snap room.Snapshot, viewerID string, fallback string) string {
+	if p := snap.PlayerByID(viewerID); p != nil && p.Name != "" {
+		return p.Name
+	}
+	for _, s := range snap.Spectators {
+		if s.ID == viewerID && s.Name != "" {
+			return s.Name
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "Player"
+}

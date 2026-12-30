@@ -1,0 +1,12 @@
+.git
+.github
+infra
+tools
+bin
+tmp
+.env
+.env.*
+README.md
+*.out
+*.test
+.DS_Store

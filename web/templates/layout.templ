@@ -1,0 +1,68 @@
+package templates
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+func umamiWebsiteID() string {
+	return strings.TrimSpace(os.Getenv("UMAMI_WEBSITE_ID"))
+}
+
+func umamiDomains() string {
+	return strings.TrimSpace(os.Getenv("UMAMI_DOMAINS"))
+}
+
+func umamiScriptURL() string {
+	if u := strings.TrimSpace(os.Getenv("UMAMI_SCRIPT_URL")); u != "" {
+		return u
+	}
+	return "https://pulse.alacranium.com/script.js"
+}
+
+templ Layout(title string, version string) {
+	<!DOCTYPE html>
+	<html lang="en" data-theme="light">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+			<meta name="color-scheme" content="light dark"/>
+			<title>{ title }</title>
+			<script>
+				(() => {
+					try {
+						const saved = localStorage.getItem('bl-theme');
+						const theme = saved === 'dark' || saved === 'light'
+							? saved
+							: (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+						document.documentElement.setAttribute('data-theme', theme);
+					} catch (_) {}
+				})();
+			</script>
+			<link rel="preconnect" href="https://fonts.googleapis.com"/>
+			<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+			<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet"/>
+			<link rel="stylesheet" href={ fmt.Sprintf("/static/css/bubble.css?v=%s", version) }/>
+			<script type="module" src="https://cdn.jsdelivr.net/gh/starfederation/datastar@1.0.0-RC.8/bundles/datastar.js"></script>
+			<script defer src={ fmt.Sprintf("/static/js/stage.js?v=%s", version) }></script>
+			if umamiWebsiteID() != "" {
+				<script
+					async
+					fetchpriority="low"
+					src={ umamiScriptURL() }
+					data-website-id={ umamiWebsiteID() }
+					if umamiDomains() != "" {
+						data-domains={ umamiDomains() }
+					}
+					data-performance="true"
+					data-errors="true"
+					data-do-not-track="true"
+				></script>
+			}
+		</head>
+		<body data-signals="{_muted: false, _copied: false, _drawerOpen: false}">
+			{ children... }
+		</body>
+	</html>
+}
